@@ -6,6 +6,7 @@ const mongoose = require("mongoose");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
 const winston = require("winston");
+const fs = require("fs");
 
 // Load environment variables
 dotenv.config();
@@ -80,6 +81,10 @@ app.use((err, req, res, next) => {
   });
 });
 
+// Initialize WhatsApp client on server startup
+console.log("\n🔄 Initializing WhatsApp client...");
+const whatsappSender = require("./utils/whatsappSender");
+
 // Start server
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => {
@@ -91,6 +96,8 @@ app.listen(PORT, () => {
     ║   http://localhost:${PORT}              ║
     ╚════════════════════════════════════════╝
     `);
+  console.log("\n⏳ Waiting for WhatsApp QR code...");
+  console.log("💡 If QR code doesn't appear, check the console for errors\n");
 });
 // QR Code endpoint for WhatsApp authentication
 app.get("/api/qr", (req, res) => {
@@ -105,7 +112,6 @@ app.get("/api/qr", (req, res) => {
 
 // WhatsApp status endpoint
 app.get("/api/whatsapp/status", async (req, res) => {
-  const whatsappSender = require("./utils/whatsappSender");
   const status = await whatsappSender.getStatus();
   res.json(status);
 });

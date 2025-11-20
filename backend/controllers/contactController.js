@@ -209,3 +209,42 @@ exports.deleteAllContacts = async (req, res) => {
     res.status(500).json({ error: error.message });
   }
 };
+
+// Download valid contacts as CSV
+exports.downloadValidContacts = async (req, res) => {
+  try {
+    // Get only valid contacts
+    const validContacts = await Contact.find({
+      status: "valid",
+      isWhatsAppValid: true,
+    }).sort({ name: 1 });
+
+    if (validContacts.length === 0) {
+      return res.status(404).json({ error: "No valid contacts found" });
+    }
+
+    // Create CSV content
+    const csvHeader = "name,phone,email\n";
+    const csvRows = validContacts
+      .map((contact) => {
+        const name = `"${contact.name.replace(/"/g, '""')}"`;
+        const phone = contact.phone;
+        const email = contact.email || "";
+        return `${name},${phone},${email}`;
+      })
+      .join("\n");
+
+    const csvContent = csvHeader + csvRows;
+
+    // Set headers for CSV download
+    res.setHeader("Content-Type", "text/csv");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="valid-contacts-${Date.now()}.csv"`
+    );
+
+    res.send(csvContent);
+  } catch (error) {
+    res.status(500).json({ error: error.message });
+  }
+};

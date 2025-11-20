@@ -1,6 +1,45 @@
 const Message = require("../models/Message");
 const Contact = require("../models/contact");
 const whatsappSender = require("../utils/whatsappSender");
+const multer = require("multer");
+const path = require("path");
+const fs = require("fs");
+
+// Configure multer for image uploads
+const imageStorage = multer.diskStorage({
+  destination: (req, file, cb) => {
+    const uploadPath = path.join(__dirname, "../../uploads/images");
+    if (!fs.existsSync(uploadPath)) {
+      fs.mkdirSync(uploadPath, { recursive: true });
+    }
+    cb(null, uploadPath);
+  },
+  filename: (req, file, cb) => {
+    const uniqueSuffix = Date.now() + "-" + Math.round(Math.random() * 1e9);
+    const ext = path.extname(file.originalname);
+    cb(null, `image-${uniqueSuffix}${ext}`);
+  },
+});
+
+const imageUpload = multer({
+  storage: imageStorage,
+  limits: {
+    fileSize: 10 * 1024 * 1024, // 10MB
+  },
+  fileFilter: (req, file, cb) => {
+    const allowedTypes = /jpeg|jpg|png|gif|webp/;
+    const extname = allowedTypes.test(
+      path.extname(file.originalname).toLowerCase()
+    );
+    const mimetype = allowedTypes.test(file.mimetype);
+
+    if (mimetype && extname) {
+      return cb(null, true);
+    } else {
+      cb(new Error("Only image files (jpeg, jpg, png, gif, webp) are allowed"));
+    }
+  },
+}).single("image");
 
 // Get all messages
 exports.getAllMessages = async (req, res) => {
@@ -91,10 +130,31 @@ exports.sendMessage = async (req, res) => {
   }
 };
 
+// Upload image
+exports.uploadImage = async (req, res) => {
+  imageUpload(req, res, (err) => {
+    if (err) {
+      return res.status(400).json({ error: err.message });
+    }
+
+    if (!req.file) {
+      return res.status(400).json({ error: "Please upload an image file" });
+    }
+
+    // Return the image URL path
+    const imageUrl = `/uploads/images/${req.file.filename}`;
+    res.json({
+      message: "Image uploaded successfully",
+      imageUrl,
+      filename: req.file.filename,
+    });
+  });
+};
+
 // Send bulk messages
 exports.sendBulkMessages = async (req, res) => {
   try {
-    const { message, contactIds, delay = 10 } = req.body;
+    const { message, contactIds, delay = 10, mediaUrl } = req.body;
 
     if (!message || !contactIds || contactIds.length === 0) {
       return res
@@ -118,6 +178,12 @@ exports.sendBulkMessages = async (req, res) => {
       failed: 0,
     };
 
+    // Convert relative URL to absolute path if mediaUrl is provided
+    let mediaPath = null;
+    if (mediaUrl) {
+      mediaPath = path.join(__dirname, "../..", mediaUrl);
+    }
+
     // Queue messages with delay
     for (let i = 0; i < contacts.length; i++) {
       const contact = contacts[i];
@@ -133,6 +199,7 @@ exports.sendBulkMessages = async (req, res) => {
       const messageRecord = new Message({
         contact: contact._id,
         content: personalizedMessage,
+        mediaUrl: mediaPath,
         status: "queued",
         scheduledFor: new Date(Date.now() + i * delay * 1000),
       });
@@ -145,7 +212,8 @@ exports.sendBulkMessages = async (req, res) => {
         try {
           const result = await whatsappSender.sendMessage(
             contact.phone,
-            personalizedMessage
+            personalizedMessage,
+            mediaPath
           );
 
           messageRecord.status = result.success ? "sent" : "failed";

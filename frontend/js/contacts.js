@@ -42,7 +42,10 @@ function initContactsSection() {
         </div>
         
         <div class="form-group" style="margin-top: 20px;">
-            <button class="btn btn-danger" onclick="removeInvalidContacts()" id="removeInvalidBtn">
+            <button class="btn btn-success" onclick="downloadValidContacts()" id="downloadValidBtn">
+                📥 Download Valid Contacts
+            </button>
+            <button class="btn btn-danger" onclick="removeInvalidContacts()" id="removeInvalidBtn" style="margin-left: 10px;">
                 🗑️ Remove Invalid Contacts
             </button>
             <button class="btn btn-warning" onclick="deleteAllContacts()" id="deleteAllBtn" style="margin-left: 10px;">
@@ -335,6 +338,58 @@ async function deleteContact(contactId, contactName) {
       window.app.showNotification("Failed to delete contact", "error");
     }
     console.error("Error deleting contact:", error);
+  }
+}
+
+async function downloadValidContacts() {
+  const button = document.getElementById("downloadValidBtn");
+  const originalText = button.textContent;
+
+  // Show loading state
+  button.disabled = true;
+  button.textContent = "🔄 Downloading...";
+
+  try {
+    // Make API call to download valid contacts
+    const response = await fetch(`${API_URL}/contacts/download/valid`);
+
+    if (!response.ok) {
+      if (response.status === 404) {
+        window.app.showNotification(
+          "No valid contacts found to download",
+          "warning"
+        );
+        return;
+      }
+      throw new Error("Failed to download contacts");
+    }
+
+    // Get the CSV content
+    const csvContent = await response.text();
+
+    // Create a blob and download link
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.setAttribute("href", url);
+    link.setAttribute("download", `valid-contacts-${Date.now()}.csv`);
+    link.style.visibility = "hidden";
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    // Show success notification
+    window.app.showNotification(
+      "✅ Valid contacts downloaded successfully!",
+      "success"
+    );
+  } catch (error) {
+    window.app.showNotification("Failed to download contacts", "error");
+    console.error("Error downloading contacts:", error);
+  } finally {
+    // Reset button state
+    button.disabled = false;
+    button.textContent = originalText;
   }
 }
 

@@ -69,10 +69,14 @@ class BaileysWhatsAppSender {
     this.sock.ev.on("creds.update", saveCreds);
   }
 
-  async sendMessage(phone, message) {
+  async sendMessage(phone, message, mediaUrl = null) {
     try {
       if (!this.isReady) {
-        throw new Error("WhatsApp not connected. Please scan QR code first.");
+        console.log("⏳ Waiting for WhatsApp to be ready...");
+        const ready = await this.waitForReady();
+        if (!ready) {
+          throw new Error("WhatsApp not connected. Please scan QR code first.");
+        }
       }
 
       // Format phone for Baileys
@@ -81,26 +85,80 @@ class BaileysWhatsAppSender {
         formattedPhone = formattedPhone + "@s.whatsapp.net";
       }
 
-      const result = await this.sock.sendMessage(formattedPhone, {
-        text: message,
-      });
+      console.log(`📤 Sending message to ${formattedPhone}`);
+
+      // Check if number is registered on WhatsApp
+      const isRegistered = await this.checkNumber(phone);
+      if (!isRegistered) {
+        console.log(`❌ Number ${phone} is not on WhatsApp`);
+        return {
+          success: false,
+          error: "Number not registered on WhatsApp",
+          timestamp: new Date(),
+        };
+      }
+
+      let result;
+
+      if (mediaUrl) {
+        // Send with media
+        const fs = require("fs");
+        const mediaBuffer = fs.readFileSync(mediaUrl);
+        const mimeType = this.getMimeType(mediaUrl);
+
+        if (mimeType.startsWith("image/")) {
+          result = await this.sock.sendMessage(formattedPhone, {
+            image: mediaBuffer,
+            caption: message,
+          });
+        } else if (mimeType.startsWith("video/")) {
+          result = await this.sock.sendMessage(formattedPhone, {
+            video: mediaBuffer,
+            caption: message,
+          });
+        } else {
+          result = await this.sock.sendMessage(formattedPhone, {
+            document: mediaBuffer,
+            caption: message,
+            fileName: path.basename(mediaUrl),
+          });
+        }
+      } else {
+        // Send text only
+        result = await this.sock.sendMessage(formattedPhone, {
+          text: message,
+        });
+      }
 
       console.log(`✅ Message sent to ${phone}`);
 
       return {
         success: true,
         messageId: result.key.id,
-        timestamp: new Date(),
+        timestamp: new Date(result.messageTimestamp * 1000),
         status: "sent",
       };
     } catch (error) {
-      console.error("Error sending message:", error);
+      console.error(`❌ Error sending message to ${phone}:`, error.message);
       return {
         success: false,
         error: error.message,
         timestamp: new Date(),
       };
     }
+  }
+
+  getMimeType(filePath) {
+    const ext = path.extname(filePath).toLowerCase();
+    const mimeTypes = {
+      ".jpg": "image/jpeg",
+      ".jpeg": "image/jpeg",
+      ".png": "image/png",
+      ".gif": "image/gif",
+      ".mp4": "video/mp4",
+      ".pdf": "application/pdf",
+    };
+    return mimeTypes[ext] || "application/octet-stream";
   }
 
   async checkNumber(phone) {
@@ -131,6 +189,18 @@ class BaileysWhatsAppSender {
       status: this.isReady ? "ready" : "disconnected",
       timestamp: new Date(),
     };
+  }
+
+  async disconnect() {
+    if (this.sock) {
+      try {
+        await this.sock.logout();
+        this.isReady = false;
+        console.log("✅ Disconnected from WhatsApp");
+      } catch (error) {
+        console.error("Error disconnecting:", error);
+      }
+    }
   }
 }
 
